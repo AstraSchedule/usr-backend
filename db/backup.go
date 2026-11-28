@@ -208,6 +208,9 @@ func importClientConfigs(tx *gorm.DB, rows []dbTable.ClientConfig, mode string) 
 			"week_display",
 			"banner_text",
 			"end_banner_text",
+			"preview_prompt_tomorrow",
+			"preview_prompt_crossday",
+			"preview_prompt_weekend",
 			"css_style",
 			"startup_behavior",
 		},
@@ -306,7 +309,7 @@ func importCountdownRecords(tx *gorm.DB, rows []dbTable.CountdownRecord, mode st
 }
 
 // importUsers 导入用户数据，主分支按 username 唯一索引做 upsert
-//（saas/main 有 namespace+username 联合唯一索引，冲突目标不同，合并时注意适配）
+// （saas/main 有 namespace+username 联合唯一索引，冲突目标不同，合并时注意适配）
 func importUsers(tx *gorm.DB, rows []dbTable.User, mode string) (int, error) {
 	if len(rows) == 0 {
 		return 0, nil

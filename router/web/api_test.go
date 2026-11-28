@@ -299,6 +299,7 @@ func TestGetSettings_Contract(t *testing.T) {
 	for _, key := range []string{
 		"countdown_target", "weather_alert_override", "weather_alert_brief",
 		"week_display", "banner_text", "css_style", "startup_behavior", "temperature_colors",
+		"end_banner_text", "preview_prompt_tomorrow", "preview_prompt_crossday", "preview_prompt_weekend",
 	} {
 		assert.Contains(t, resp, key)
 	}

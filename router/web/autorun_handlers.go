@@ -33,7 +33,10 @@ var clientConfigSettingKeys = map[string]bool{
 
 // clientConfigTextSettingKeys 自动任务可以覆盖的文本型配置项（取值是文案而不是开关）
 var clientConfigTextSettingKeys = map[string]bool{
-	"end_banner_text": true, // 结束横幅文案
+	"end_banner_text":         true, // 结束横幅文案
+	"preview_prompt_tomorrow": true, // 明日课表过渡提示
+	"preview_prompt_crossday": true, // 跨天课表过渡提示
+	"preview_prompt_weekend":  true, // 周末过渡提示
 }
 
 // clientConfigTextMaxLen 文本型配置项的长度上限，避免超长文案把课表布局撑坏
