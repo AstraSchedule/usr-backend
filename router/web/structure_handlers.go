@@ -378,6 +378,10 @@ func CreateClass(c *gin.Context) {
 			WeatherAlertBrief:    true,
 			WeekDisplay:          true,
 			BannerText:           "",
+			EndBannerText:        "",
+			PreviewPromptTomorrow: "",
+			PreviewPromptCrossday: "",
+			PreviewPromptWeekend:  "",
 			CSSStyle: map[string]string{
 				"--center-font-size":       "30px",
 				"--corner-font-size":       "14px",
