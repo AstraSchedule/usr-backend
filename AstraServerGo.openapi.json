@@ -2421,6 +2421,10 @@
           "weather_alert_brief": { "type": "boolean" },
           "week_display": { "type": "boolean" },
           "banner_text": { "type": "string" },
+          "end_banner_text": { "type": "string" },
+          "preview_prompt_tomorrow": { "type": "string" },
+          "preview_prompt_crossday": { "type": "string" },
+          "preview_prompt_weekend": { "type": "string" },
           "css_style": {
             "type": "object",
             "additionalProperties": { "type": "string" }
@@ -2516,6 +2520,10 @@
           "weather_alert_brief": { "type": "boolean", "description": "是否显示简要天气预警" },
           "week_display": { "type": "boolean", "description": "是否显示星期" },
           "banner_text": { "type": "string", "description": "横幅文本" },
+          "end_banner_text": { "type": "string", "description": "结束横幅文案，今日课程结束后覆盖课表位置显示" },
+          "preview_prompt_tomorrow": { "type": "string", "description": "明日有课时的过渡提示，每行一条按顺序播放" },
+          "preview_prompt_crossday": { "type": "string", "description": "明天没课、之后有课时的过渡提示，每行一条按顺序播放" },
+          "preview_prompt_weekend": { "type": "string", "description": "之后都没课时的过渡提示，每行一条按顺序播放" },
           "css_style": {
             "type": "object",
             "additionalProperties": { "type": "string" },
@@ -3083,6 +3091,10 @@
           "weather_alert_brief": { "type": "boolean" },
           "week_display": { "type": "boolean" },
           "banner_text": { "type": "string" },
+          "end_banner_text": { "type": "string" },
+          "preview_prompt_tomorrow": { "type": "string" },
+          "preview_prompt_crossday": { "type": "string" },
+          "preview_prompt_weekend": { "type": "string" },
           "css_style": {
             "type": "object",
             "additionalProperties": { "type": "string" }
