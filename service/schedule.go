@@ -201,10 +201,17 @@ func applyPeriodsToDay(schedule *[7]dbTable.DailyClass, todayIdx int, rule map[s
 	schedule[todayIdx].ClassList = classList
 }
 
+// maxPeriodNo 单日节次号上限，用于拦住异常大的节次号（避免按 no 无界补齐耗尽内存）。
+// 与 usr-dashboard 逐节轮换视图的输入上限保持一致。
+const maxPeriodNo = 30
+
 // applySparsePeriods 逐节轮换条目按节次号定点覆盖：只改第 no 节，其余节次沿用原课表。
 // 节次号超出原课表长度时补空槽，随后由 FixWrongTimetable 按当天作息表补齐。
 func applySparsePeriods(classList *dbTable.ClassList, periods []periodPair) {
 	for _, p := range periods {
+		if p.No > maxPeriodNo {
+			continue
+		}
 		idx := p.No - 1
 		for len(*classList) <= idx {
 			*classList = append(*classList, []string{})
