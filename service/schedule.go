@@ -157,6 +157,16 @@ func asInt(v interface{}) (int, bool) {
 	}
 }
 
+// periodRotationSource 逐节轮换条目在 action 上的来源标记（与 usr-dashboard 的
+// PERIOD_ROTATION_SOURCE 一致）。只有这类条目才做稀疏覆盖，其余规则保持整张替换的旧语义。
+const periodRotationSource = "period-rotation"
+
+// periodPair 当天课表里一个节次的内容。
+type periodPair struct {
+	No      int
+	Subject string
+}
+
 func applyPeriodsToDay(schedule *[7]dbTable.DailyClass, todayIdx int, rule map[string]interface{}) {
 	scheduleObj, ok := rule["schedule"].(map[string]interface{})
 	if !ok {
@@ -166,11 +176,7 @@ func applyPeriodsToDay(schedule *[7]dbTable.DailyClass, todayIdx int, rule map[s
 	if !ok {
 		return
 	}
-	type pair struct {
-		No      int
-		Subject string
-	}
-	periods := make([]pair, 0)
+	periods := make([]periodPair, 0)
 	for _, raw := range periodsRaw {
 		item, ok := raw.(map[string]interface{})
 		if !ok {
@@ -181,14 +187,37 @@ func applyPeriodsToDay(schedule *[7]dbTable.DailyClass, todayIdx int, rule map[s
 			continue
 		}
 		subject, _ := item["subject"].(string)
-		periods = append(periods, pair{No: no, Subject: subject})
+		periods = append(periods, periodPair{No: no, Subject: subject})
 	}
 	sort.Slice(periods, func(i, j int) bool { return periods[i].No < periods[j].No })
+	if source, _ := rule["source"].(string); source == periodRotationSource {
+		applySparsePeriods(&schedule[todayIdx].ClassList, periods)
+		return
+	}
 	classList := make(dbTable.ClassList, 0, len(periods))
 	for _, p := range periods {
 		classList = append(classList, []string{p.Subject})
 	}
 	schedule[todayIdx].ClassList = classList
+}
+
+// maxPeriodNo 单日节次号上限，用于拦住异常大的节次号（避免按 no 无界补齐耗尽内存）。
+// 与 usr-dashboard 逐节轮换视图的输入上限保持一致。
+const maxPeriodNo = 30
+
+// applySparsePeriods 逐节轮换条目按节次号定点覆盖：只改第 no 节，其余节次沿用原课表。
+// 节次号超出原课表长度时补空槽，随后由 FixWrongTimetable 按当天作息表补齐。
+func applySparsePeriods(classList *dbTable.ClassList, periods []periodPair) {
+	for _, p := range periods {
+		if p.No > maxPeriodNo {
+			continue
+		}
+		idx := p.No - 1
+		for len(*classList) <= idx {
+			*classList = append(*classList, []string{})
+		}
+		(*classList)[idx] = []string{p.Subject}
+	}
 }
 
 // swapSide 调课的一端：某一天的某一节（节次从 1 开始）
