@@ -401,6 +401,22 @@ func TestApplyScheduleRules_PeriodRotationSparseBeyondLength(t *testing.T) {
 	assert.Equal(t, dbTable.ClassList{{"数"}, {"语"}}, resolved[1].ClassList)
 }
 
+func TestApplyScheduleRules_PeriodRotationRejectsHugeNo(t *testing.T) {
+	// 异常大的节次号被丢弃，不会按 no 无界补齐耗尽内存
+	records := []dbTable.AutorunRecord{
+		makeRecord(dbTable.AutorunTypeSchedule, []string{"ALL"}, 1, map[string]interface{}{
+			"date": "2025-10-13",
+			"schedule": map[string]interface{}{"periods": []interface{}{
+				map[string]interface{}{"no": 1000000, "subject": "班会"},
+			}},
+			"source": "period-rotation",
+		}),
+	}
+	resolved := ApplyScheduleRules(baseSchedule(), baseTimetable(), records, "s", "g", "c", mondayDate())
+
+	assert.Equal(t, dbTable.ClassList{{"数"}, {"语"}}, resolved[1].ClassList)
+}
+
 func TestApplyScheduleRules_NoSourceKeepsFullReplace(t *testing.T) {
 	// 没有来源标记的课程表条目保持旧语义：按 no 排序整张替换，未配置的节次不保留
 	records := []dbTable.AutorunRecord{
