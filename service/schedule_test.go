@@ -367,6 +367,56 @@ func TestApplyScheduleRules_TypePrecedence(t *testing.T) {
 	assert.Equal(t, dbTable.ClassList{{"考试"}, {"课"}}, resolved[1].ClassList)
 }
 
+func TestApplyScheduleRules_PeriodRotationSparse(t *testing.T) {
+	// 逐节轮换条目（action.source=period-rotation）按节次号稀疏覆盖：
+	// 只改第 2 节，第 1 节沿用班级原课表，不再整张替换
+	records := []dbTable.AutorunRecord{
+		makeRecord(dbTable.AutorunTypeSchedule, []string{"ALL"}, 1, map[string]interface{}{
+			"date": "2025-10-13",
+			"schedule": map[string]interface{}{"periods": []interface{}{
+				map[string]interface{}{"no": 2, "subject": "班会"},
+			}},
+			"source": "period-rotation",
+		}),
+	}
+	resolved := ApplyScheduleRules(baseSchedule(), baseTimetable(), records, "s", "g", "c", mondayDate())
+
+	assert.Equal(t, dbTable.ClassList{{"数"}, {"班会"}}, resolved[1].ClassList)
+}
+
+func TestApplyScheduleRules_PeriodRotationSparseBeyondLength(t *testing.T) {
+	// 稀疏覆盖的节次号超出原课表长度时补空槽，再由 FixWrongTimetable 按作息表补齐占位
+	records := []dbTable.AutorunRecord{
+		makeRecord(dbTable.AutorunTypeSchedule, []string{"ALL"}, 1, map[string]interface{}{
+			"date": "2025-10-13",
+			"schedule": map[string]interface{}{"periods": []interface{}{
+				map[string]interface{}{"no": 3, "subject": "自习"},
+			}},
+			"source": "period-rotation",
+		}),
+	}
+	resolved := ApplyScheduleRules(baseSchedule(), baseTimetable(), records, "s", "g", "c", mondayDate())
+
+	// 常日作息表 2 节：第 3 节被截掉，前两节保持原样
+	assert.Equal(t, dbTable.ClassList{{"数"}, {"语"}}, resolved[1].ClassList)
+}
+
+func TestApplyScheduleRules_NoSourceKeepsFullReplace(t *testing.T) {
+	// 没有来源标记的课程表条目保持旧语义：按 no 排序整张替换，未配置的节次不保留
+	records := []dbTable.AutorunRecord{
+		makeRecord(dbTable.AutorunTypeSchedule, []string{"ALL"}, 1, map[string]interface{}{
+			"date": "2025-10-13",
+			"schedule": map[string]interface{}{"periods": []interface{}{
+				map[string]interface{}{"no": 2, "subject": "班会"},
+			}},
+		}),
+	}
+	resolved := ApplyScheduleRules(baseSchedule(), baseTimetable(), records, "s", "g", "c", mondayDate())
+
+	// 整张替换后只剩一条，FixWrongTimetable 补成 2 节
+	assert.Equal(t, dbTable.ClassList{{"班会"}, {"课"}}, resolved[1].ClassList)
+}
+
 func TestCalcWeekNumber_SundayBoundary(t *testing.T) {
 	// 开学日恰逢周日：当天为第 1 周，7 天后进入第 2 周
 	start := time.Date(2025, 9, 7, 0, 0, 0, 0, time.UTC) // 2025-09-07 是周日
