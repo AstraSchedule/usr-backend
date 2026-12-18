@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>星程文件传输</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f5f7fb; --card: #ffffff; --text: #1c2430; --muted: #64748b; --line: #e2e8f0; --primary: #2563eb; --primary-ink: #ffffff; --ok: #0f766e; --warn: #b45309; --danger: #b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --line: #334155; --primary: #60a5fa; --primary-ink: #0f172a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; line-height: 1.5; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 16px 14px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px 14px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 700; }
+  .chip { font-size: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; color: var(--muted); white-space: nowrap; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .row.between { justify-content: space-between; }
+  input[type=text], input[type=file] { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; }
+  input[type=text] { letter-spacing: 2px; text-transform: uppercase; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 14px; background: var(--primary); color: var(--primary-ink); font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.secondary { background: transparent; color: var(--primary); border: 1px solid var(--line); }
+  button.small { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+  .error { color: var(--danger); font-size: 13px; margin-top: 8px; white-space: pre-wrap; }
+  .banner { border-radius: 10px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; background: rgba(180, 83, 9, .12); color: var(--warn); }
+  .banner.ok { background: rgba(15, 118, 110, .12); color: var(--ok); }
+  .hidden { display: none !important; }
+  .files { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .file-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .file-main { min-width: 0; flex: 1; }
+  .file-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .progress { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+  .progress > i { display: block; height: 100%; width: 0; background: var(--primary); transition: width .12s linear; }
+  .status { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+  .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>星程文件传输</h1>
+    <span class="chip" id="deviceChip">设备加载中…</span>
+  </header>
+
+  <section class="card" id="pairingCard">
+    <h2>连接教室电脑</h2>
+    <p class="muted">扫描电脑上的二维码会自动连接；也可以手动输入电脑显示的 8 位配对码。</p>
+    <div class="row" style="margin-top: 10px;">
+      <input id="pairCodeInput" type="text" inputmode="text" autocomplete="off" maxlength="12" placeholder="输入 8 位配对码" aria-label="配对码">
+      <button id="joinBtn" type="button">连接</button>
+    </div>
+    <div class="error hidden" id="pairError" role="alert"></div>
+    <p class="muted" style="margin: 12px 0 0;">电脑上的配对码 10 分钟内有效；连接后只能发送/接收本场会话里明确选择的文件。</p>
+  </section>
+
+  <div id="transferArea" class="hidden">
+    <div class="card">
+      <div class="row between">
+        <div>
+          <div style="font-weight:600;" id="hostLabel">电脑</div>
+          <div class="muted" id="sessionMeta">配对会话</div>
+        </div>
+        <button class="secondary small" id="resetSessionBtn" type="button">重新配对</button>
+      </div>
+      <div class="banner hidden" id="sessionBanner" role="status"></div>
+    </div>
+
+    <section class="card">
+      <h2>发送文件给电脑</h2>
+      <input id="fileInput" type="file" multiple aria-label="选择要发送的文件">
+      <div class="files" id="selectedFiles"></div>
+      <div class="row" style="margin-top: 10px;">
+        <button id="sendBtn" type="button" disabled>发送给电脑</button>
+        <span class="muted" id="sendHint"></span>
+      </div>
+      <div class="error hidden" id="sendError" role="alert"></div>
+    </section>
+
+    <section class="card">
+      <h2>电脑发来的文件</h2>
+      <div class="files" id="inboxList"></div>
+      <div class="empty" id="inboxEmpty">暂无文件</div>
+    </section>
+
+    <section class="card">
+      <h2>最近发送</h2>
+      <div class="files" id="outboxList"></div>
+      <div class="empty" id="outboxEmpty">暂无发送记录</div>
+    </section>
+  </div>
+
+  <footer>星程课表 · 文件仅在你与当前配对的电脑之间显式发送</footer>
+</div>
+
+<script>
+  (function () {
+    "use strict";
+    var STORAGE_KEY = "astra_transfer_device_v1";
+    var SESSION_KEY = "astra_transfer_session_v1";
+    var state = { device: null, session: null, records: [], selectedFiles: [], sending: false, polling: false };
+
+    function $(id) { return document.getElementById(id); }
+
+    function el(tag, className, text) {
+      var node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    }
+
+    function showError(node, message) {
+      if (!message) { node.textContent = ""; node.classList.add("hidden"); return; }
+      node.textContent = message; node.classList.remove("hidden");
+    }
+
+    function formatSize(bytes) {
+      var n = Number(bytes) || 0;
+      if (n < 1024) return n + " B";
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+      if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + " MB";
+      return (n / 1024 / 1024 / 1024).toFixed(2) + " GB";
+    }
+
+    function formatTime(ts) {
+      try { return new Date(ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch (e) { return ""; }
+    }
+
+    function loadDevice() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch (e) { return null; }
+    }
+
+    function saveDevice(device) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(device)); } catch (e) { /* 忽略存储失败 */ }
+      state.device = device;
+      $("deviceChip").textContent = "我的设备码 " + device.code;
+    }
+
+    function clearDevice() {
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+      state.device = null;
+    }
+
+    function api(path, options) {
+      options = options || {};
+      var headers = {};
+      if (options.token) headers.Authorization = "Bearer " + options.token;
+      if (options.body !== undefined) headers["Content-Type"] = "application/json";
+      return fetch(path, {
+        method: options.method || "GET",
+        headers: headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        cache: "no-store"
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          var data = null;
+          try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+          if (!res.ok) {
+            var err = new Error((data && (data.detail || data.error)) || ("请求失败 (" + res.status + ")"));
+            err.status = res.status;
+            err.code = data && data.error;
+            throw err;
+          }
+          return data;
+        });
+      });
+    }
+
+    async function ensureDevice() {
+      var saved = loadDevice();
+      if (saved && saved.code && saved.token) {
+        try {
+          var me = await api("/transfer/device/me", { token: saved.token });
+          saveDevice({ code: me.code, token: saved.token, name: me.name || "" });
+          return state.device;
+        } catch (e) {
+          if (e.status !== 401 && e.status !== 403) throw e;
+          clearDevice();
+        }
+      }
+      var created = await api("/transfer/device/register", { method: "POST", body: { name: "" } });
+      saveDevice({ code: created.code, token: created.token, name: created.name || "" });
+      return state.device;
+    }
+
+    async function joinByCode(code) {
+      var result = await api("/transfer/session/join", { method: "POST", token: state.device.token, body: { code: code } });
+      enterSession(result);
+    }
+
+    async function joinByTicket(ticket) {
+      var result = await api("/transfer/session/join", { method: "POST", token: state.device.token, body: { ticket: ticket } });
+      enterSession(result);
+    }
+
+    function enterSession(result) {
+      state.session = { id: result.sessionId, expiresAt: result.expiresAt, host: result.host || {}, active: true };
+      try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(state.session)); } catch (e) { /* ignore */ }
+      showTransferUI();
+      poll();
+    }
+
+    function restoreSession() {
+      try {
+        var raw = sessionStorage.getItem(SESSION_KEY);
+        if (!raw) return false;
+        var saved = JSON.parse(raw);
+        if (!saved || !saved.id) return false;
+        state.session = saved;
+        showTransferUI();
+        return true;
+      } catch (e) { return false; }
+    }
+
+    function leaveSession(message) {
+      state.session = null;
+      state.records = [];
+      try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
+      $("transferArea").classList.add("hidden");
+      $("pairingCard").classList.remove("hidden");
+      if (message) showError($("pairError"), message);
+    }
+
+    function showTransferUI() {
+      $("pairingCard").classList.add("hidden");
+      $("transferArea").classList.remove("hidden");
+      var host = state.session.host || {};
+      $("hostLabel").textContent = host.name ? (host.name + " · " + host.code) : ("电脑 " + (host.code || ""));
+    }
+
+    function updateSessionView() {
+      var s = state.session;
+      if (!s) return;
+      var active = s.active !== false && new Date(s.expiresAt).getTime() > Date.now();
+      var banner = $("sessionBanner");
+      if (!active) {
+        banner.textContent = "配对已过期。请在电脑上刷新二维码后重新连接；已收到的文件仍可下载。";
+        banner.classList.remove("hidden");
+        $("sendBtn").disabled = true;
+      } else {
+        banner.classList.add("hidden");
+        var mins = Math.max(0, Math.floor((new Date(s.expiresAt).getTime() - Date.now()) / 60000));
+        $("sessionMeta").textContent = "配对有效期约 " + mins + " 分钟";
+        $("sendBtn").disabled = state.sending || state.selectedFiles.length === 0;
+      }
+      }
+
+    function renderSelectedFiles() {
+      var box = $("selectedFiles");
+      box.textContent = "";
+      state.selectedFiles.forEach(function (file) {
+        var row = el("div", "file-row");
+        var main = el("div", "file-main");
+        main.appendChild(el("div", "file-name", file.name));
+        main.appendChild(el("div", "file-meta", formatSize(file.size)));
+        row.appendChild(main);
+        box.appendChild(row);
+      });
+      $("sendHint").textContent = state.selectedFiles.length ? ("已选择 " + state.selectedFiles.length + " 个文件") : "";
+      updateSessionView();
+    }
+
+    function renderRecords() {
+      var inbox = $("inboxList");
+      var outbox = $("outboxList");
+      inbox.textContent = "";
+      outbox.textContent = "";
+      var incoming = state.records.filter(function (r) { return r.direction === "in"; });
+      var outgoing = state.records.filter(function (r) { return r.direction === "out"; });
+      $("inboxEmpty").classList.toggle("hidden", incoming.length > 0);
+      $("outboxEmpty").classList.toggle("hidden", outgoing.length > 0);
+      incoming.forEach(function (rec) {
+        var row = el("div", "file-row");
+        var main = el("div", "file-main");
+        main.appendChild(el("div", "file-name", rec.name));
+        var meta = formatSize(rec.size) + " · 来自 " + ((rec.sender && rec.sender.code) || "电脑") + " · " + formatTime(rec.createdAt);
+        main.appendChild(el("div", "file-meta", meta));
+        row.appendChild(main);
+        var btn = el("button", "small", rec.downloaded ? "再次下载" : "下载");
+        btn.type = "button";
+        btn.addEventListener("click", function () { downloadRecord(rec, btn); });
+        row.appendChild(btn);
+        inbox.appendChild(row);
+      });
+      outgoing.forEach(function (rec) {
+        var row = el("div", "file-row");
+        var main = el("div", "file-main");
+        main.appendChild(el("div", "file-name", rec.name));
+        var meta = formatSize(rec.size) + " · 发给 " + ((rec.receiver && rec.receiver.code) || "电脑") + " · " + formatTime(rec.createdAt);
+        main.appendChild(el("div", "file-meta", meta));
+        row.appendChild(main);
+        row.appendChild(el("span", "pill", rec.downloaded ? "已送达" : "等待接收"));
+        outbox.appendChild(row);
+      });
+    }
+
+    async function downloadRecord(rec, btn) {
+      btn.disabled = true;
+      var old = btn.textContent;
+      btn.textContent = "准备中…";
+      try {
+        var res = await api("/transfer/items/" + rec.id + "/download-url", { method: "POST", token: state.device.token });
+        var a = document.createElement("a");
+        a.href = res.url;
+        a.download = res.name || rec.name;
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        try {
+          await api("/transfer/items/" + rec.id + "/ack", { method: "POST", token: state.device.token });
+        } catch (e) { /* 确认失败不影响本次下载 */ }
+        btn.textContent = "再次下载";
+      } catch (e) {
+        btn.textContent = old;
+        showError($("sendError"), "下载失败：" + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function uploadFile(file, item, onProgress) {
+      return new Promise(function (resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open("PUT", item.uploadUrl, true);
+        Object.keys(item.headers || {}).forEach(function (key) { xhr.setRequestHeader(key, item.headers[key]); });
+        xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+        xhr.upload.onprogress = function (ev) {
+          if (ev.lengthComputable && onProgress) onProgress(ev.loaded / ev.total);
+        };
+        xhr.onload = function () {
+          if (xhr.status >= 200 && xhr.status < 300) { resolve(); return; }
+          var detail = "";
+          try {
+            var doc = new DOMParser().parseFromString(xhr.responseText, "application/xml");
+            var code = doc.getElementsByTagName("Code")[0];
+            var msg = doc.getElementsByTagName("Message")[0];
+            detail = (code ? code.textContent : "") + (msg ? (" " + msg.textContent) : "");
+          } catch (e) { /* ignore */ }
+          reject(new Error("对象存储上传失败 (" + xhr.status + ")" + (detail ? " " + detail : "")));
+        };
+        xhr.onerror = function () { reject(new Error("上传网络错误")); };
+        xhr.send(file);
+      });
+    }
+
+    async function sendSelectedFiles() {
+      if (state.sending || !state.session || !state.selectedFiles.length) return;
+      var s = state.session;
+      if (s.active === false || new Date(s.expiresAt).getTime() <= Date.now()) { updateSessionView(); return; }
+      state.sending = true;
+      showError($("sendError"), "");
+      $("sendBtn").disabled = true;
+      $("fileInput").disabled = true;
+      var files = state.selectedFiles.slice();
+      var progressBox = el("div", "files");
+      $("selectedFiles").replaceWith(progressBox);
+      try {
+        var payload = {
+          sessionId: s.id,
+          receiverCode: s.host.code,
+          files: files.map(function (f) { return { name: f.name, size: f.size, mime: f.type || "application/octet-stream" }; })
+        };
+        var res = await api("/transfer/items", { method: "POST", token: state.device.token, body: payload });
+        var items = res.items || [];
+        for (var i = 0; i < files.length; i++) {
+          var row = el("div", "file-row");
+          var main = el("div", "file-main");
+          main.appendChild(el("div", "file-name", files[i].name));
+          var status = el("div", "status", "上传中 0%");
+          main.appendChild(status);
+          var bar = el("div", "progress");
+          var fill = document.createElement("i");
+          bar.appendChild(fill);
+          main.appendChild(bar);
+          row.appendChild(main);
+          progressBox.appendChild(row);
+          try {
+            await uploadFile(files[i], items[i], function (ratio) {
+              fill.style.width = Math.round(ratio * 100) + "%";
+              status.textContent = "上传中 " + Math.round(ratio * 100) + "%";
+            });
+            status.textContent = "校验中…";
+            await api("/transfer/items/" + items[i].id + "/confirm", { method: "POST", token: state.device.token });
+            status.textContent = "已发送，等待电脑接收";
+            fill.style.width = "100%";
+          } catch (err) {
+            status.textContent = "失败：" + err.message;
+            showError($("sendError"), err.message);
+          }
+        }
+      } catch (e) {
+        showError($("sendError"), e.message);
+      } finally {
+        state.sending = false;
+        $("fileInput").disabled = false;
+        state.selectedFiles = [];
+        $("fileInput").value = "";
+        await poll();
+        var newBox = el("div", "files");
+        newBox.id = "selectedFiles";
+        progressBox.replaceWith(newBox);
+        renderSelectedFiles();
+        updateSessionView();
+      }
+    }
+
+    async function poll() {
+      if (state.polling || !state.device) return;
+      state.polling = true;
+      try {
+        if (state.session) {
+          try {
+            var info = await api("/transfer/session/" + state.session.id, { token: state.device.token });
+            state.session.active = info.active;
+            state.session.expiresAt = info.expiresAt;
+            state.session.host = info.host || state.session.host;
+            if (!info.active) state.session.active = false;
+          } catch (e) {
+            if (e.status === 404 || e.status === 403) {
+              leaveSession("配对会话已失效，请重新扫码或输入配对码。");
+              return;
+            }
+          }
+          updateSessionView();
+        }
+        if (state.device) {
+          var records = await api("/transfer/records?box=all", { token: state.device.token });
+          state.records = records.records || [];
+          renderRecords();
+        }
+      } catch (e) {
+        if (e.status === 401) {
+          clearDevice();
+          leaveSession("设备凭证已失效，请重新打开页面。");
+        }
+      } finally {
+        state.polling = false;
+      }
+    }
+
+    async function bootstrap() {
+      try {
+        await ensureDevice();
+      } catch (e) {
+        showError($("pairError"), "无法连接服务：" + e.message);
+        return;
+      }
+      var hash = window.location.hash || "";
+      var ticket = "";
+      if (hash.indexOf("#t=") === 0) ticket = decodeURIComponent(hash.slice(3));
+      if (ticket) {
+        try {
+          await joinByTicket(ticket);
+          if (window.history && window.history.replaceState) window.history.replaceState(null, "", window.location.pathname);
+          return;
+        } catch (e) {
+          showError($("pairError"), e.message);
+        }
+      }
+      if (restoreSession()) { await poll(); return; }
+      $("pairingCard").classList.remove("hidden");
+    }
+
+    $("joinBtn").addEventListener("click", async function () {
+      var code = $("pairCodeInput").value.trim();
+      if (!code) return;
+      showError($("pairError"), "");
+      try { await joinByCode(code); } catch (e) { showError($("pairError"), e.message); }
+    });
+    $("pairCodeInput").addEventListener("keydown", function (ev) { if (ev.key === "Enter") $("joinBtn").click(); });
+    $("fileInput").addEventListener("change", function () {
+      if (state.sending) { $("fileInput").value = ""; return; }
+      state.selectedFiles = Array.prototype.slice.call($("fileInput").files || []);
+      renderSelectedFiles();
+    });
+    $("sendBtn").addEventListener("click", sendSelectedFiles);
+    $("resetSessionBtn").addEventListener("click", function () {
+      leaveSession("");
+      $("pairCodeInput").value = "";
+      if (window.history && window.history.replaceState) window.history.replaceState(null, "", window.location.pathname);
+    });
+    setInterval(function () { if (state.device) poll(); }, 3000);
+    setInterval(updateSessionView, 1000);
+    bootstrap();
+  })();
+</script>
+</body>
+</html>

@@ -77,6 +77,12 @@ func Load(path string) (*model.SrvConfig, error) {
 		"log.debug",
 		"run.serverless",
 		"internal.secret",
+		"transfer.enabled", "transfer.public_base_url", "transfer.retention_days",
+		"transfer.session_ttl_minutes", "transfer.max_file_size_mb", "transfer.max_files_per_send",
+		"transfer.storage.endpoint", "transfer.storage.region", "transfer.storage.bucket",
+		"transfer.storage.access_key_id", "transfer.storage.access_key_secret", "transfer.storage.session_token",
+		"transfer.storage.prefix", "transfer.storage.force_path_style",
+		"transfer.trusted_proxies", "transfer.client_ip_header",
 	}
 	for _, key := range envKeys {
 		if v.GetString(key) != "" {
@@ -87,6 +93,17 @@ func Load(path string) (*model.SrvConfig, error) {
 	var cfg model.SrvConfig
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("解析配置失败: %w", err)
+	}
+
+	// trusted_proxies 支持 ASTRA_TRANSFER_TRUSTED_PROXIES 以逗号分隔的 CIDR/IP 列表形式注入
+	if len(cfg.Transfer.TrustedProxies) == 0 {
+		if raw := strings.TrimSpace(v.GetString("transfer.trusted_proxies")); raw != "" {
+			for _, item := range strings.Split(raw, ",") {
+				if item = strings.TrimSpace(item); item != "" {
+					cfg.Transfer.TrustedProxies = append(cfg.Transfer.TrustedProxies, item)
+				}
+			}
+		}
 	}
 
 	if envDomain := v.GetString("server.domain"); envDomain != "" && len(cfg.Server.Domain) <= 1 {

@@ -77,6 +77,10 @@ func InitTestDB() *gorm.DB {
 		&dbTable.DataVersion{},
 		&dbTable.AutorunRecord{},
 		&dbTable.CountdownRecord{},
+		&dbTable.TransferDevice{},
+		&dbTable.TransferSession{},
+		&dbTable.TransferSessionParticipant{},
+		&dbTable.TransferItem{},
 	); err != nil {
 		panic("testutil: failed to migrate test db: " + err.Error())
 	}
