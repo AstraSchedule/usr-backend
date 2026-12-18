@@ -4,6 +4,7 @@ import (
 	"AstraScheduleServerGo/middleware"
 	"AstraScheduleServerGo/model"
 	"AstraScheduleServerGo/router/client"
+	"AstraScheduleServerGo/router/transfer"
 	"AstraScheduleServerGo/router/web"
 	"AstraScheduleServerGo/startup"
 	"fmt"
@@ -95,6 +96,8 @@ func buildRouter() *gin.Engine {
 	router.GET("/api/weather/", client.GetWeatherWithEdgeHeader)
 	// WebSocket
 	router.Any("/ws/:school/:grade/:class_number", client.WebSocketPlaceholder)
+	// OSS 中转文件传输：设备短码、短期配对、显式发送（不提供跨设备文件浏览）
+	transfer.RegisterRoutes(router)
 	// 注意：/api/broadcast 外部广播入口已废弃移除，广播仅由后端写操作内部触发（client.BroadcastSync*）
 
 	// 菜单/结构（读接口，与既有模式一致）；statistic 需 JWT 认证（防跨租户泄露）

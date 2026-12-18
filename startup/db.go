@@ -58,6 +58,10 @@ func MigrateDb() {
 		&dbTable.DataVersion{},
 		&dbTable.AutorunRecord{},
 		&dbTable.CountdownRecord{},
+		&dbTable.TransferDevice{},
+		&dbTable.TransferSession{},
+		&dbTable.TransferSessionParticipant{},
+		&dbTable.TransferItem{},
 		&dbTable.User{},
 	)
 	if err != nil {

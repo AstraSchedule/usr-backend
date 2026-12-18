@@ -16,6 +16,9 @@ type BackupMeta struct {
 	Namespace     string `json:"namespace,omitempty"`
 }
 
+// BackupPayload 是配置/业务数据备份，不包含文件传输表（transfer_devices / transfer_sessions /
+// transfer_session_participants / transfer_items）：其中含设备凭证哈希、短期配对会话与
+// 指向 OSS 对象的发送记录，跨部署/跨租户恢复既无意义也可能泄露凭证；OSS 对象本身也不在备份范围内。
 type BackupPayload struct {
 	Meta            BackupMeta                `json:"meta"`
 	Schedules       []dbTable.Schedule        `json:"schedules"`
