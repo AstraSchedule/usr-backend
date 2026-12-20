@@ -115,7 +115,7 @@ func decodeMap(t *testing.T, w *httptest.ResponseRecorder, wantStatus int) map[s
 
 func registerDevice(t *testing.T, router *gin.Engine, name string) (string, string) {
 	t.Helper()
-	w := doJSON(t, router, http.MethodPost, "/transfer/device/register", "", map[string]any{"name": name})
+	w := doJSON(t, router, http.MethodPost, "/api/transfer/device/register", "", map[string]any{"name": name})
 	out := decodeMap(t, w, http.StatusOK)
 	code, _ := out["code"].(string)
 	token, _ := out["token"].(string)
@@ -134,7 +134,7 @@ func TestTransferEndToEnd(t *testing.T) {
 	require.NotEqual(t, pcCode, phoneCode)
 
 	// 创建配对会话
-	w := doJSON(t, router, http.MethodPost, "/transfer/session", pcToken, nil)
+	w := doJSON(t, router, http.MethodPost, "/api/transfer/session", pcToken, nil)
 	session := decodeMap(t, w, http.StatusOK)
 	sessionID := uint(session["sessionId"].(float64))
 	pairCode := session["code"].(string)
@@ -146,24 +146,24 @@ func TestTransferEndToEnd(t *testing.T) {
 
 	// 短码用小写+连字符也应可加入
 	formatted := strings.ToLower(pairCode[:4]) + "-" + strings.ToLower(pairCode[4:])
-	w = doJSON(t, router, http.MethodPost, "/transfer/session/join", phoneToken, map[string]any{"code": formatted})
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/session/join", phoneToken, map[string]any{"code": formatted})
 	joined := decodeMap(t, w, http.StatusOK)
 	assert.Equal(t, pcCode, joined["host"].(map[string]any)["code"])
 
 	// 电脑端能看到参与者，手机端不能看到其他参与者
-	w = doJSON(t, router, http.MethodGet, "/transfer/session/"+strconv.FormatUint(uint64(sessionID), 10), pcToken, nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/session/"+strconv.FormatUint(uint64(sessionID), 10), pcToken, nil)
 	pcSession := decodeMap(t, w, http.StatusOK)
 	assert.True(t, pcSession["active"].(bool))
 	participants, ok := pcSession["participants"].([]any)
 	require.True(t, ok)
 	require.Len(t, participants, 1)
 	assert.Equal(t, phoneCode, participants[0].(map[string]any)["code"])
-	w = doJSON(t, router, http.MethodGet, "/transfer/session/"+strconv.FormatUint(uint64(sessionID), 10), phoneToken, nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/session/"+strconv.FormatUint(uint64(sessionID), 10), phoneToken, nil)
 	phoneSession := decodeMap(t, w, http.StatusOK)
 	_, leaks := phoneSession["participants"]
 	assert.False(t, leaks)
 	// 第三方不能访问会话
-	w = doJSON(t, router, http.MethodGet, "/transfer/session/"+strconv.FormatUint(uint64(sessionID), 10), otherToken, nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/session/"+strconv.FormatUint(uint64(sessionID), 10), otherToken, nil)
 	decodeMap(t, w, http.StatusForbidden)
 
 	// 手机显式发送给电脑
@@ -172,7 +172,7 @@ func TestTransferEndToEnd(t *testing.T) {
 		"receiverCode": pcCode,
 		"files":        []map[string]any{{"name": "../evil.txt", "size": 5, "mime": "text/plain; charset=utf-8"}},
 	}
-	w = doJSON(t, router, http.MethodPost, "/transfer/items", phoneToken, sendBody)
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/items", phoneToken, sendBody)
 	sent := decodeMap(t, w, http.StatusOK)
 	respItems := sent["items"].([]any)
 	require.Len(t, respItems, 1)
@@ -190,35 +190,35 @@ func TestTransferEndToEnd(t *testing.T) {
 	assert.Equal(t, "AWS4-HMAC-SHA256", uploadURL.Query().Get("X-Amz-Algorithm"))
 
 	// 对象未上传时不能确认，也不出现在接收方列表
-	w = doJSON(t, router, http.MethodPost, "/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/confirm", phoneToken, nil)
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/confirm", phoneToken, nil)
 	decodeMap(t, w, http.StatusConflict)
-	w = doJSON(t, router, http.MethodGet, "/transfer/records?box=in", pcToken, nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/records?box=in", pcToken, nil)
 	assert.Empty(t, decodeMap(t, w, http.StatusOK)["records"].([]any))
 
 	// 模拟 OSS 已收到 5 字节对象，确认上传
 	oss.objects[key] = 5
-	w = doJSON(t, router, http.MethodPost, "/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/confirm", phoneToken, nil)
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/confirm", phoneToken, nil)
 	confirmed := decodeMap(t, w, http.StatusOK)
 	assert.True(t, confirmed["item"].(map[string]any)["uploaded"].(bool))
 	// 他人不能确认上传
-	w = doJSON(t, router, http.MethodPost, "/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/confirm", otherToken, nil)
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/confirm", otherToken, nil)
 	decodeMap(t, w, http.StatusForbidden)
 
 	// 电脑收件箱可见，手机发件箱可见，第三方不可见
-	w = doJSON(t, router, http.MethodGet, "/transfer/records?box=in", pcToken, nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/records?box=in", pcToken, nil)
 	pcIn := decodeMap(t, w, http.StatusOK)["records"].([]any)
 	require.Len(t, pcIn, 1)
 	assert.Equal(t, "in", pcIn[0].(map[string]any)["direction"])
 	assert.Equal(t, phoneCode, pcIn[0].(map[string]any)["sender"].(map[string]any)["code"])
-	w = doJSON(t, router, http.MethodGet, "/transfer/records?box=out", phoneToken, nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/records?box=out", phoneToken, nil)
 	phoneOut := decodeMap(t, w, http.StatusOK)["records"].([]any)
 	require.Len(t, phoneOut, 1)
 	assert.Equal(t, "out", phoneOut[0].(map[string]any)["direction"])
-	w = doJSON(t, router, http.MethodGet, "/transfer/records", otherToken, nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/records", otherToken, nil)
 	assert.Empty(t, decodeMap(t, w, http.StatusOK)["records"].([]any))
 
 	// 下载签名：收发双方可用，第三方 403，未认证 401
-	dlPath := "/transfer/items/" + strconv.FormatUint(uint64(itemID), 10) + "/download-url"
+	dlPath := "/api/transfer/items/" + strconv.FormatUint(uint64(itemID), 10) + "/download-url"
 	w = doJSON(t, router, http.MethodPost, dlPath, otherToken, nil)
 	decodeMap(t, w, http.StatusForbidden)
 	w = doJSON(t, router, http.MethodPost, dlPath, "", nil)
@@ -239,7 +239,7 @@ func TestTransferEndToEnd(t *testing.T) {
 	assert.Contains(t, u.Query().Get("response-content-disposition"), "attachment")
 
 	// 接收方确认收到；发送方不能代替确认
-	ackPath := "/transfer/items/" + strconv.FormatUint(uint64(itemID), 10) + "/ack"
+	ackPath := "/api/transfer/items/" + strconv.FormatUint(uint64(itemID), 10) + "/ack"
 	w = doJSON(t, router, http.MethodPost, ackPath, phoneToken, nil)
 	decodeMap(t, w, http.StatusForbidden)
 	w = doJSON(t, router, http.MethodPost, ackPath, pcToken, nil)
@@ -247,20 +247,20 @@ func TestTransferEndToEnd(t *testing.T) {
 	assert.True(t, acked["item"].(map[string]any)["downloaded"].(bool))
 
 	// 电脑不能替手机结束会话；电脑结束后手机不能再加入
-	deletePath := "/transfer/session/" + strconv.FormatUint(uint64(sessionID), 10)
+	deletePath := "/api/transfer/session/" + strconv.FormatUint(uint64(sessionID), 10)
 	w = doJSON(t, router, http.MethodDelete, deletePath, phoneToken, nil)
 	decodeMap(t, w, http.StatusForbidden)
 	w = doJSON(t, router, http.MethodDelete, deletePath, pcToken, nil)
 	decodeMap(t, w, http.StatusOK)
-	w = doJSON(t, router, http.MethodPost, "/transfer/session/join", phoneToken, map[string]any{"ticket": ticket})
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/session/join", phoneToken, map[string]any{"ticket": ticket})
 	decodeMap(t, w, http.StatusGone)
-	w = doJSON(t, router, http.MethodPost, "/transfer/items", phoneToken, sendBody)
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/items", phoneToken, sendBody)
 	decodeMap(t, w, http.StatusGone)
 
 	// 超过 14 天的记录不再展示，也不再签发下载 URL
 	require.NoError(t, db.GetDB().Model(&dbTable.TransferItem{}).Where("id = ?", itemID).
 		Update("created_at", time.Now().Add(-15*24*time.Hour)).Error)
-	w = doJSON(t, router, http.MethodGet, "/transfer/records", pcToken, nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/records", pcToken, nil)
 	assert.Empty(t, decodeMap(t, w, http.StatusOK)["records"].([]any))
 	w = doJSON(t, router, http.MethodPost, dlPath, pcToken, nil)
 	decodeMap(t, w, http.StatusNotFound)
@@ -271,22 +271,22 @@ func TestTransferTicketJoinAndExpiry(t *testing.T) {
 	router := setupTransferTest(t, oss)
 	_, pcToken := registerDevice(t, router, "电脑")
 	_, phoneToken := registerDevice(t, router, "手机")
-	w := doJSON(t, router, http.MethodPost, "/transfer/session", pcToken, nil)
+	w := doJSON(t, router, http.MethodPost, "/api/transfer/session", pcToken, nil)
 	session := decodeMap(t, w, http.StatusOK)
 	joinURL := session["joinUrl"].(string)
 	ticket := joinURL[strings.Index(joinURL, "#t=")+3:]
 
 	// 错误配对码 404，空请求 400
-	w = doJSON(t, router, http.MethodPost, "/transfer/session/join", phoneToken, map[string]any{"code": "ZZZZZZZZ"})
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/session/join", phoneToken, map[string]any{"code": "ZZZZZZZZ"})
 	decodeMap(t, w, http.StatusNotFound)
-	w = doJSON(t, router, http.MethodPost, "/transfer/session/join", phoneToken, map[string]any{})
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/session/join", phoneToken, map[string]any{})
 	decodeMap(t, w, http.StatusBadRequest)
 
 	// 过期会话用票据加入返回 410
 	sessionID := uint(session["sessionId"].(float64))
 	require.NoError(t, db.GetDB().Model(&dbTable.TransferSession{}).Where("id = ?", sessionID).
 		Update("expires_at", time.Now().Add(-time.Minute)).Error)
-	w = doJSON(t, router, http.MethodPost, "/transfer/session/join", phoneToken, map[string]any{"ticket": ticket})
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/session/join", phoneToken, map[string]any{"ticket": ticket})
 	decodeMap(t, w, http.StatusGone)
 }
 
@@ -299,10 +299,49 @@ func TestTransferDisabledAndH5(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "星程")
 
 	model.Configs.Transfer.Enabled = false
-	w = doJSON(t, router, http.MethodPost, "/transfer/device/register", "", nil)
+	w = doJSON(t, router, http.MethodPost, "/api/transfer/device/register", "", nil)
 	decodeMap(t, w, http.StatusServiceUnavailable)
-	w = doJSON(t, router, http.MethodGet, "/transfer/records", "", nil)
+	w = doJSON(t, router, http.MethodGet, "/api/transfer/records", "", nil)
 	decodeMap(t, w, http.StatusServiceUnavailable)
+}
+
+func TestTransferZeroByteFileAndBodyLimit(t *testing.T) {
+	oss := newFakeOSS(t)
+	router := setupTransferTest(t, oss)
+	pcCode, pcToken := registerDevice(t, router, "电脑")
+	_, phoneToken := registerDevice(t, router, "手机")
+	session := decodeMap(t, doJSON(t, router, http.MethodPost, "/api/transfer/session", pcToken, nil), http.StatusOK)
+	sessionID := uint(session["sessionId"].(float64))
+	decodeMap(t, doJSON(t, router, http.MethodPost, "/api/transfer/session/join", phoneToken, map[string]any{"code": session["code"]}), http.StatusOK)
+
+	// 0 字节文件可以发送并确认
+	sent := decodeMap(t, doJSON(t, router, http.MethodPost, "/api/transfer/items", phoneToken, map[string]any{
+		"sessionId": sessionID, "receiverCode": pcCode,
+		"files": []map[string]any{{"name": "empty.txt", "size": 0}},
+	}), http.StatusOK)
+	item := sent["items"].([]any)[0].(map[string]any)
+	u, err := url.Parse(item["uploadUrl"].(string))
+	require.NoError(t, err)
+	oss.objects[strings.TrimPrefix(u.Path, "/bucket/")] = 0
+	decodeMap(t, doJSON(t, router, http.MethodPost, "/api/transfer/items/"+strconv.FormatUint(uint64(item["id"].(float64)), 10)+"/confirm", phoneToken, nil), http.StatusOK)
+
+	// 负数大小被拒绝
+	decodeMap(t, doJSON(t, router, http.MethodPost, "/api/transfer/items", phoneToken, map[string]any{
+		"sessionId": sessionID, "receiverCode": pcCode,
+		"files": []map[string]any{{"name": "bad.txt", "size": -1}},
+	}), http.StatusBadRequest)
+
+	// 超长请求体在解码前被截断
+	big := map[string]any{"code": strings.Repeat("A", maxSmallBody+1)}
+	decodeMap(t, doJSON(t, router, http.MethodPost, "/api/transfer/session/join", phoneToken, big), http.StatusBadRequest)
+}
+
+func TestTransferLegacyPathDoesNotShadowSchedule(t *testing.T) {
+	oss := newFakeOSS(t)
+	router := setupTransferTest(t, oss)
+	// 旧的 /transfer/device/me 三段路径不再由传输模块注册，留给课表路由 /:school/:grade/:class
+	w := doJSON(t, router, http.MethodGet, "/transfer/device/me", "", nil)
+	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
 func doJSONHost(t *testing.T, router *gin.Engine, host, method, path, token string, body any) *httptest.ResponseRecorder {
@@ -328,7 +367,7 @@ func doJSONHost(t *testing.T, router *gin.Engine, host, method, path, token stri
 
 func registerDeviceOnHost(t *testing.T, router *gin.Engine, host, name string) (string, string) {
 	t.Helper()
-	w := doJSONHost(t, router, host, http.MethodPost, "/transfer/device/register", "", map[string]any{"name": name})
+	w := doJSONHost(t, router, host, http.MethodPost, "/api/transfer/device/register", "", map[string]any{"name": name})
 	out := decodeMap(t, w, http.StatusOK)
 	return out["code"].(string), out["token"].(string)
 }
@@ -346,19 +385,19 @@ func TestTransferNamespaceIsolation(t *testing.T) {
 	_, phoneTokenA := registerDeviceOnHost(t, router, hostA, "A手机")
 	_, tokenB := registerDeviceOnHost(t, router, hostB, "B电脑")
 
-	w := doJSONHost(t, router, hostA, http.MethodPost, "/transfer/session", pcTokenA, nil)
+	w := doJSONHost(t, router, hostA, http.MethodPost, "/api/transfer/session", pcTokenA, nil)
 	session := decodeMap(t, w, http.StatusOK)
 	sessionID := uint(session["sessionId"].(float64))
 	pairCode := session["code"].(string)
-	w = doJSONHost(t, router, hostA, http.MethodPost, "/transfer/session/join", phoneTokenA, map[string]any{"code": pairCode})
+	w = doJSONHost(t, router, hostA, http.MethodPost, "/api/transfer/session/join", phoneTokenA, map[string]any{"code": pairCode})
 	decodeMap(t, w, http.StatusOK)
 
-	w = doJSONHost(t, router, hostB, http.MethodGet, "/transfer/records", phoneTokenA, nil)
+	w = doJSONHost(t, router, hostB, http.MethodGet, "/api/transfer/records", phoneTokenA, nil)
 	decodeMap(t, w, http.StatusForbidden)
-	w = doJSONHost(t, router, hostB, http.MethodGet, "/transfer/session/"+strconv.FormatUint(uint64(sessionID), 10), tokenB, nil)
+	w = doJSONHost(t, router, hostB, http.MethodGet, "/api/transfer/session/"+strconv.FormatUint(uint64(sessionID), 10), tokenB, nil)
 	decodeMap(t, w, http.StatusNotFound)
 
-	w = doJSONHost(t, router, hostA, http.MethodPost, "/transfer/items", phoneTokenA, map[string]any{
+	w = doJSONHost(t, router, hostA, http.MethodPost, "/api/transfer/items", phoneTokenA, map[string]any{
 		"sessionId":    sessionID,
 		"receiverCode": pcCodeA,
 		"files":        []map[string]any{{"name": "a.txt", "size": 3, "mime": "text/plain"}},
@@ -370,14 +409,14 @@ func TestTransferNamespaceIsolation(t *testing.T) {
 	require.NoError(t, err)
 	key := strings.TrimPrefix(uploadURL.Path, "/bucket/")
 	oss.objects[key] = 3
-	w = doJSONHost(t, router, hostA, http.MethodPost, "/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/confirm", phoneTokenA, nil)
+	w = doJSONHost(t, router, hostA, http.MethodPost, "/api/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/confirm", phoneTokenA, nil)
 	decodeMap(t, w, http.StatusOK)
 
-	w = doJSONHost(t, router, hostB, http.MethodGet, "/transfer/records", tokenB, nil)
+	w = doJSONHost(t, router, hostB, http.MethodGet, "/api/transfer/records", tokenB, nil)
 	assert.Empty(t, decodeMap(t, w, http.StatusOK)["records"].([]any))
-	w = doJSONHost(t, router, hostB, http.MethodPost, "/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/download-url", tokenB, nil)
+	w = doJSONHost(t, router, hostB, http.MethodPost, "/api/transfer/items/"+strconv.FormatUint(uint64(itemID), 10)+"/download-url", tokenB, nil)
 	decodeMap(t, w, http.StatusNotFound)
-	w = doJSONHost(t, router, hostA, http.MethodGet, "/transfer/records", pcTokenA, nil)
+	w = doJSONHost(t, router, hostA, http.MethodGet, "/api/transfer/records", pcTokenA, nil)
 	records := decodeMap(t, w, http.StatusOK)["records"].([]any)
 	require.Len(t, records, 1)
 }

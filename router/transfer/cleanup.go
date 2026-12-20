@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"AstraScheduleServerGo/db"
+	"AstraScheduleServerGo/model"
 )
 
 var cleanupState struct {
@@ -22,5 +23,6 @@ func maybeCleanupTransfer() {
 	}
 	cleanupState.last = time.Now()
 	cleanupState.mu.Unlock()
-	_ = db.CleanupExpiredTransfer(time.Now())
+	retention := time.Duration(model.Configs.Transfer.EffectiveRetentionDays()) * 24 * time.Hour
+	_ = db.CleanupExpiredTransfer(time.Now(), retention)
 }

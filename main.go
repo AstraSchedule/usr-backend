@@ -20,7 +20,8 @@ import (
 func main() {
 	startup.StartInit()
 
-	logrus.Infof("程序初始化流程结束，即将启动 HTTP 服务：%+v", model.Configs)
+	// 不输出完整配置：其中含数据库口令、对象存储密钥等敏感字段
+	logrus.Infof("程序初始化流程结束，即将启动 HTTP 服务：%s:%d", model.Configs.Server.Host, model.Configs.Server.Port)
 
 	router := buildRouter()
 

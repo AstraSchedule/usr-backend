@@ -81,7 +81,9 @@ type TransferConfig struct {
 	Storage           StorageConfig `mapstructure:"storage"`
 	// TrustedProxies 为可信反向代理 CIDR/IP 列表；为空时忽略 X-Forwarded-For，只用 RemoteAddr。
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
-	ClientIPHeader string   `mapstructure:"client_ip_header"`
+	// HashSecret 设备凭证与配对码的 HMAC 密钥；留空回退 secret.token。
+	HashSecret     string `mapstructure:"hash_secret"`
+	ClientIPHeader string `mapstructure:"client_ip_header"`
 }
 
 // StorageConfig 为 S3 兼容对象存储配置（AWS S3 / MinIO / R2 / COS 等）。
@@ -162,8 +164,8 @@ func (c SrvConfig) WebSocketEnabled() bool {
 }
 
 func (c SrvConfig) Validate() error {
-	if c.Transfer.Enabled && strings.TrimSpace(c.Secret.Token) == "" {
-		return fmt.Errorf("启用 transfer 时 secret.token 不能为空（用于配对码/票据哈希）")
+	if c.Transfer.Enabled && strings.TrimSpace(c.Transfer.HashSecret) == "" && strings.TrimSpace(c.Secret.Token) == "" {
+		return fmt.Errorf("启用 transfer 时 transfer.hash_secret 与 secret.token 不能同时为空（用于配对码/票据哈希）")
 	}
 	if err := c.APIKey.Validate(); err != nil {
 		return err

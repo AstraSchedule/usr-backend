@@ -14,7 +14,7 @@ import (
 
 func testContext(remoteAddr, xff string) *gin.Context {
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
-	req := httptest.NewRequest("GET", "/transfer/device/register", nil)
+	req := httptest.NewRequest("GET", "/api/transfer/device/register", nil)
 	req.RemoteAddr = remoteAddr
 	if xff != "" {
 		req.Header.Set("X-Forwarded-For", xff)
