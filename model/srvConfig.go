@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 type SrvConfig struct {
@@ -13,7 +14,8 @@ type SrvConfig struct {
 	Db       DbConfig       `mapstructure:"db"`
 	Log      LogConfig      `mapstructure:"log"`
 	Run      RunConfig      `mapstructure:"run"`
-	Autorun      AutorunConfig      `mapstructure:"autorun"`
+	Autorun  AutorunConfig  `mapstructure:"autorun"`
+	Transfer TransferConfig `mapstructure:"transfer"`
 }
 
 type InternalConfig struct {
@@ -67,15 +69,111 @@ type AutorunConfig struct {
 	AutoClean bool `mapstructure:"auto_clean"`
 }
 
+// TransferConfig 文件传输中转配置：后端只做配对、发送记录与对象存储预签名，
+// 14 天后的存储类型转换交给对象存储生命周期，这里不处理归档。
+type TransferConfig struct {
+	Enabled           bool          `mapstructure:"enabled"`
+	PublicBaseURL     string        `mapstructure:"public_base_url"`
+	RetentionDays     int           `mapstructure:"retention_days"`
+	SessionTTLMinutes int           `mapstructure:"session_ttl_minutes"`
+	MaxFileSizeMB     int64         `mapstructure:"max_file_size_mb"`
+	MaxFilesPerSend   int           `mapstructure:"max_files_per_send"`
+	Storage           StorageConfig `mapstructure:"storage"`
+	// TrustedProxies 为可信反向代理 CIDR/IP 列表；为空时忽略 X-Forwarded-For，只用 RemoteAddr。
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
+	// HashSecret 设备凭证与配对码的 HMAC 密钥；留空回退 secret.token。
+	HashSecret     string `mapstructure:"hash_secret"`
+	ClientIPHeader string `mapstructure:"client_ip_header"`
+}
+
+// StorageConfig 为 S3 兼容对象存储配置（AWS S3 / MinIO / R2 / COS 等）。
+type StorageConfig struct {
+	Endpoint        string `mapstructure:"endpoint"`
+	Region          string `mapstructure:"region"`
+	Bucket          string `mapstructure:"bucket"`
+	AccessKeyID     string `mapstructure:"access_key_id"`
+	AccessKeySecret string `mapstructure:"access_key_secret"`
+	SessionToken    string `mapstructure:"session_token"`
+	Prefix          string `mapstructure:"prefix"`
+	ForcePathStyle  bool   `mapstructure:"force_path_style"`
+}
+
+func (c TransferConfig) EffectiveRetentionDays() int {
+	if c.RetentionDays <= 0 {
+		return 14
+	}
+	return c.RetentionDays
+}
+
+func (c TransferConfig) EffectiveSessionTTL() time.Duration {
+	if c.SessionTTLMinutes <= 0 {
+		return 10 * time.Minute
+	}
+	return time.Duration(c.SessionTTLMinutes) * time.Minute
+}
+
+func (c TransferConfig) EffectiveMaxFileSizeBytes() int64 {
+	if c.MaxFileSizeMB <= 0 {
+		return 500 * 1024 * 1024
+	}
+	return c.MaxFileSizeMB * 1024 * 1024
+}
+
+func (c TransferConfig) EffectiveMaxFilesPerSend() int {
+	if c.MaxFilesPerSend <= 0 {
+		return 20
+	}
+	return c.MaxFilesPerSend
+}
+
+func (c StorageConfig) EffectivePrefix() string {
+	p := strings.Trim(strings.TrimSpace(c.Prefix), "/")
+	if p == "" {
+		return "transfer"
+	}
+	return p
+}
+
+func (c TransferConfig) Validate() error {
+	if !c.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(c.PublicBaseURL) != "" {
+		u := strings.ToLower(strings.TrimSpace(c.PublicBaseURL))
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			return fmt.Errorf("transfer.public_base_url 必须以 http:// 或 https:// 开头")
+		}
+	}
+	if strings.TrimSpace(c.Storage.Endpoint) == "" {
+		return fmt.Errorf("transfer.storage.endpoint 不能为空")
+	}
+	if strings.TrimSpace(c.Storage.Region) == "" {
+		return fmt.Errorf("transfer.storage.region 不能为空")
+	}
+	if strings.TrimSpace(c.Storage.Bucket) == "" {
+		return fmt.Errorf("transfer.storage.bucket 不能为空")
+	}
+	if strings.TrimSpace(c.Storage.AccessKeyID) == "" || strings.TrimSpace(c.Storage.AccessKeySecret) == "" {
+		return fmt.Errorf("transfer.storage.access_key_id/access_key_secret 不能为空")
+	}
+	return nil
+}
+
 func (c SrvConfig) WebSocketEnabled() bool {
 	return !c.Run.Serverless
 }
 
 func (c SrvConfig) Validate() error {
+	if c.Transfer.Enabled && strings.TrimSpace(c.Transfer.HashSecret) == "" && strings.TrimSpace(c.Secret.Token) == "" {
+		return fmt.Errorf("启用 transfer 时 transfer.hash_secret 与 secret.token 不能同时为空（用于配对码/票据哈希）")
+	}
 	if err := c.APIKey.Validate(); err != nil {
 		return err
 	}
 	if err := c.Db.Validate(); err != nil {
+		return err
+	}
+	if err := c.Transfer.Validate(); err != nil {
 		return err
 	}
 	return nil
