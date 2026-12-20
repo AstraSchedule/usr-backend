@@ -81,7 +81,7 @@ func Load(path string) (*model.SrvConfig, error) {
 		"transfer.storage.endpoint", "transfer.storage.region", "transfer.storage.bucket",
 		"transfer.storage.access_key_id", "transfer.storage.access_key_secret", "transfer.storage.session_token",
 		"transfer.storage.prefix", "transfer.storage.force_path_style",
-		"transfer.trusted_proxies", "transfer.client_ip_header",
+		"transfer.trusted_proxies", "transfer.client_ip_header", "transfer.hash_secret",
 	}
 	for _, key := range envKeys {
 		if v.GetString(key) != "" {

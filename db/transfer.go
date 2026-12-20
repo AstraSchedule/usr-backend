@@ -93,6 +93,11 @@ func AddTransferParticipant(sessionID, deviceID uint, now time.Time) error {
 	}).Create(p).Error
 }
 
+func RemoveTransferParticipant(sessionID, deviceID uint) error {
+	return GetDB().Where("session_id = ? AND device_id = ?", sessionID, deviceID).
+		Delete(&dbTable.TransferSessionParticipant{}).Error
+}
+
 func TouchTransferParticipant(sessionID, deviceID uint, now time.Time) error {
 	return GetDB().Model(&dbTable.TransferSessionParticipant{}).
 		Where("session_id = ? AND device_id = ?", sessionID, deviceID).
@@ -153,13 +158,14 @@ func ListTransferItemsForDevice(namespace string, deviceID uint, box string, sin
 	default:
 		q = q.Where("(sender_device_id = ? OR receiver_device_id = ?)", deviceID, deviceID)
 	}
-	err := q.Order("created_at DESC, id DESC").Limit(500).Find(&items).Error
+	err := q.Order("created_at DESC, id DESC").Find(&items).Error
 	return items, err
 }
 
-// CleanupExpiredTransfer 懒清理：删除过期/结束超过 24 小时的会话及参与者，
-// 以及超过 1 小时仍未确认上传的发送记录。已确认记录保留用于 14 天展示窗口。
-func CleanupExpiredTransfer(now time.Time) error {
+// CleanupExpiredTransfer 懒清理：删除过期/结束超过 24 小时的会话及参与者、
+// 超过 24 小时仍未确认上传的发送记录（覆盖慢速大文件上传），以及超过保留期的已确认记录。
+// 对象存储里的文件由 bucket 生命周期规则处理，这里只清数据库。
+func CleanupExpiredTransfer(now time.Time, retention time.Duration) error {
 	dbConn := GetDB()
 	sessionCutoff := now.Add(-24 * time.Hour)
 	var expiredIDs []uint
@@ -177,7 +183,11 @@ func CleanupExpiredTransfer(now time.Time) error {
 		Delete(&dbTable.TransferSession{}).Error; err != nil {
 		return err
 	}
-	return dbConn.Where("uploaded = ? AND created_at < ?", false, now.Add(-time.Hour)).
+	if err := dbConn.Where("uploaded = ? AND created_at < ?", false, now.Add(-24*time.Hour)).
+		Delete(&dbTable.TransferItem{}).Error; err != nil {
+		return err
+	}
+	return dbConn.Where("uploaded = ? AND created_at < ?", true, now.Add(-retention)).
 		Delete(&dbTable.TransferItem{}).Error
 }
 

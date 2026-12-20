@@ -196,7 +196,8 @@ func (s *StorageClient) SignUpload(key string, maxBytes int64, ttl time.Duration
 	if err := s.validate(); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(key) == "" || maxBytes <= 0 {
+	// 允许 0 字节文件：签名 content-length: 0 即可
+	if strings.TrimSpace(key) == "" || maxBytes < 0 {
 		return nil, fmt.Errorf("invalid upload parameters")
 	}
 	// 把 content-length 纳入签名：对象存储会拒绝请求体长度与声明大小不一致的 PUT。

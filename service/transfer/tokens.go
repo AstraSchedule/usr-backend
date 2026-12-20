@@ -51,8 +51,12 @@ func RandomKeySegment() (string, error) {
 }
 
 // HashSecret 用服务端密钥做 HMAC，避免数据库泄露后短配对码可被离线枚举。
+// 优先使用 transfer.hash_secret，未配置时回退 secret.token；独立配置后轮换 secret.token 不会让设备失效。
 func HashSecret(secret string) string {
-	key := model.Configs.Secret.Token
+	key := strings.TrimSpace(model.Configs.Transfer.HashSecret)
+	if key == "" {
+		key = model.Configs.Secret.Token
+	}
 	mac := hmac.New(sha256.New, []byte(key))
 	_, _ = mac.Write([]byte(secret))
 	return hex.EncodeToString(mac.Sum(nil))

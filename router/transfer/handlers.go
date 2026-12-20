@@ -24,7 +24,10 @@ import (
 var indexHTML []byte
 
 const (
-	uploadPolicyTTL    = 30 * time.Minute
+	uploadPolicyTTL = 30 * time.Minute
+	// 公开/元数据 JSON 入口的请求体上限，在解码前生效，避免超长请求体占用内存
+	maxSmallBody       = 4 << 10
+	maxSendBody        = 64 << 10
 	downloadURLTTL     = 10 * time.Minute
 	maxDeviceNameRunes = 32
 )
@@ -97,6 +100,12 @@ func deviceFromRequest(c *gin.Context) (*dbTable.TransferDevice, bool) {
 	return device, true
 }
 
+func limitBody(c *gin.Context, n int64) {
+	if c.Request.Body != nil {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, n)
+	}
+}
+
 func isUniqueConstraintError(err error) bool {
 	if err == nil {
 		return false
@@ -163,6 +172,7 @@ func RegisterDevice(c *gin.Context) {
 		return
 	}
 	var req registerDeviceReq
+	limitBody(c, maxSmallBody)
 	if c.Request.Body != nil {
 		if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
 			fail(c, http.StatusBadRequest, "bad_request", "请求格式错误")
@@ -224,6 +234,7 @@ func CreateSession(c *gin.Context) {
 	if !ok {
 		return
 	}
+	maybeCleanupTransfer()
 	if !sessionLimiter.allowKey("device:" + strconv.FormatUint(uint64(host.ID), 10)) {
 		fail(c, http.StatusTooManyRequests, "rate_limited", "创建配对会话过于频繁，请稍后再试")
 		return
@@ -304,6 +315,7 @@ func JoinSession(c *gin.Context) {
 		return
 	}
 	var req joinSessionReq
+	limitBody(c, maxSmallBody)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "bad_request", "请求格式错误")
 		return
@@ -334,6 +346,12 @@ func JoinSession(c *gin.Context) {
 	}
 	if err := db.AddTransferParticipant(session.ID, device.ID, now); err != nil {
 		fail(c, http.StatusInternalServerError, "db_error", "加入会话失败")
+		return
+	}
+	// 写入后再确认会话仍有效，避免与 EndSession 并发时旧请求加入已结束的会话
+	if fresh, err := db.FindTransferSessionByID(ns, session.ID); err != nil || !sessionActive(fresh, time.Now()) {
+		_ = db.RemoveTransferParticipant(session.ID, device.ID)
+		fail(c, http.StatusGone, "pairing_expired", "配对已过期，请在电脑上刷新二维码")
 		return
 	}
 	host, err := db.FindTransferDeviceByID(session.HostDeviceID)
@@ -477,11 +495,13 @@ func SendItems(c *gin.Context) {
 	if !ok {
 		return
 	}
+	maybeCleanupTransfer()
 	if !sendLimiter.allowKey("device:" + strconv.FormatUint(uint64(sender.ID), 10)) {
 		fail(c, http.StatusTooManyRequests, "rate_limited", "发送文件过于频繁，请稍后再试")
 		return
 	}
 	var req sendItemsReq
+	limitBody(c, maxSendBody)
 	if err := c.ShouldBindJSON(&req); err != nil {
 		fail(c, http.StatusBadRequest, "bad_request", "请求格式错误")
 		return
@@ -541,7 +561,11 @@ func SendItems(c *gin.Context) {
 	items := make([]dbTable.TransferItem, 0, len(req.Files))
 	respItems := make([]uploadItemResp, 0, len(req.Files))
 	for _, f := range req.Files {
-		if f.Size <= 0 || f.Size > maxBytes {
+		if f.Size < 0 {
+			fail(c, http.StatusBadRequest, "bad_request", "文件大小无效")
+			return
+		}
+		if f.Size > maxBytes {
 			fail(c, http.StatusBadRequest, "file_too_large", "单个文件大小超出限制")
 			return
 		}
@@ -576,6 +600,11 @@ func SendItems(c *gin.Context) {
 			Method:    creds.Method,
 			Headers:   creds.Headers,
 		})
+	}
+	// 写入前再确认会话仍有效，缩小与 EndSession 并发的窗口
+	if fresh, err := db.FindTransferSessionByID(ns, session.ID); err != nil || !sessionActive(fresh, time.Now()) {
+		fail(c, http.StatusGone, "pairing_expired", "配对已过期，请在电脑上刷新二维码")
+		return
 	}
 	if err := db.CreateTransferItems(items); err != nil {
 		fail(c, http.StatusInternalServerError, "db_error", "创建发送记录失败")
@@ -828,10 +857,12 @@ func ServeH5(c *gin.Context) {
 	c.Data(http.StatusOK, "text/html; charset=utf-8", indexHTML)
 }
 
+// RegisterRoutes 注册 H5 页面与 API。API 放在 /api/transfer 下：/transfer/... 三段路径
+// 会与课表路由 /:school/:grade/:class 重叠（学校名可以叫 transfer），/api 前缀已被天气接口占用，不会新增冲突。
 func RegisterRoutes(router *gin.Engine) {
-	g := router.Group("/transfer")
-	g.GET("", ServeH5)
-	g.GET("/", ServeH5)
+	router.GET("/transfer", ServeH5)
+	router.GET("/transfer/", ServeH5)
+	g := router.Group("/api/transfer")
 	g.POST("/device/register", RegisterDevice)
 	g.GET("/device/me", GetDevice)
 	g.POST("/session", CreateSession)

@@ -59,8 +59,8 @@
     <p class="muted" style="margin: 12px 0 0;">电脑上的配对码 10 分钟内有效；连接后只能发送/接收本场会话里明确选择的文件。</p>
   </section>
 
-  <div id="transferArea" class="hidden">
-    <div class="card">
+  <div id="transferArea">
+    <div class="card hidden" id="sessionCard">
       <div class="row between">
         <div>
           <div style="font-weight:600;" id="hostLabel">电脑</div>
@@ -71,7 +71,7 @@
       <div class="banner hidden" id="sessionBanner" role="status"></div>
     </div>
 
-    <section class="card">
+    <section class="card hidden" id="sendCard">
       <h2>发送文件给电脑</h2>
       <input id="fileInput" type="file" multiple aria-label="选择要发送的文件">
       <div class="files" id="selectedFiles"></div>
@@ -146,8 +146,11 @@
       state.device = null;
     }
 
+    var API = "/api/transfer";
+
     function api(path, options) {
       options = options || {};
+      path = API + path;
       var headers = {};
       if (options.token) headers.Authorization = "Bearer " + options.token;
       if (options.body !== undefined) headers["Content-Type"] = "application/json";
@@ -175,7 +178,7 @@
       var saved = loadDevice();
       if (saved && saved.code && saved.token) {
         try {
-          var me = await api("/transfer/device/me", { token: saved.token });
+          var me = await api("/device/me", { token: saved.token });
           saveDevice({ code: me.code, token: saved.token, name: me.name || "" });
           return state.device;
         } catch (e) {
@@ -183,18 +186,18 @@
           clearDevice();
         }
       }
-      var created = await api("/transfer/device/register", { method: "POST", body: { name: "" } });
+      var created = await api("/device/register", { method: "POST", body: { name: "" } });
       saveDevice({ code: created.code, token: created.token, name: created.name || "" });
       return state.device;
     }
 
     async function joinByCode(code) {
-      var result = await api("/transfer/session/join", { method: "POST", token: state.device.token, body: { code: code } });
+      var result = await api("/session/join", { method: "POST", token: state.device.token, body: { code: code } });
       enterSession(result);
     }
 
     async function joinByTicket(ticket) {
-      var result = await api("/transfer/session/join", { method: "POST", token: state.device.token, body: { ticket: ticket } });
+      var result = await api("/session/join", { method: "POST", token: state.device.token, body: { ticket: ticket } });
       enterSession(result);
     }
 
@@ -219,16 +222,17 @@
 
     function leaveSession(message) {
       state.session = null;
-      state.records = [];
       try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
-      $("transferArea").classList.add("hidden");
+      $("sessionCard").classList.add("hidden");
+      $("sendCard").classList.add("hidden");
       $("pairingCard").classList.remove("hidden");
       if (message) showError($("pairError"), message);
     }
 
     function showTransferUI() {
       $("pairingCard").classList.add("hidden");
-      $("transferArea").classList.remove("hidden");
+      $("sessionCard").classList.remove("hidden");
+      $("sendCard").classList.remove("hidden");
       var host = state.session.host || {};
       $("hostLabel").textContent = host.name ? (host.name + " · " + host.code) : ("电脑 " + (host.code || ""));
     }
@@ -285,6 +289,13 @@
         btn.type = "button";
         btn.addEventListener("click", function () { downloadRecord(rec, btn); });
         row.appendChild(btn);
+        if (!rec.downloaded) {
+          // 浏览器无法得知下载是否真正完成，由用户确认后才回执给发送方
+          var ack = el("button", "small secondary", "已收到");
+          ack.type = "button";
+          ack.addEventListener("click", function () { ackRecord(rec, ack); });
+          row.appendChild(ack);
+        }
         inbox.appendChild(row);
       });
       outgoing.forEach(function (rec) {
@@ -304,7 +315,7 @@
       var old = btn.textContent;
       btn.textContent = "准备中…";
       try {
-        var res = await api("/transfer/items/" + rec.id + "/download-url", { method: "POST", token: state.device.token });
+        var res = await api("/items/" + rec.id + "/download-url", { method: "POST", token: state.device.token });
         var a = document.createElement("a");
         a.href = res.url;
         a.download = res.name || rec.name;
@@ -312,15 +323,24 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
-        try {
-          await api("/transfer/items/" + rec.id + "/ack", { method: "POST", token: state.device.token });
-        } catch (e) { /* 确认失败不影响本次下载 */ }
         btn.textContent = "再次下载";
       } catch (e) {
         btn.textContent = old;
         showError($("sendError"), "下载失败：" + e.message);
       } finally {
         btn.disabled = false;
+      }
+    }
+
+    async function ackRecord(rec, btn) {
+      btn.disabled = true;
+      try {
+        await api("/items/" + rec.id + "/ack", { method: "POST", token: state.device.token });
+        rec.downloaded = true;
+        renderRecords();
+      } catch (e) {
+        btn.disabled = false;
+        showError($("sendError"), "确认失败：" + e.message);
       }
     }
 
@@ -366,7 +386,7 @@
           receiverCode: s.host.code,
           files: files.map(function (f) { return { name: f.name, size: f.size, mime: f.type || "application/octet-stream" }; })
         };
-        var res = await api("/transfer/items", { method: "POST", token: state.device.token, body: payload });
+        var res = await api("/items", { method: "POST", token: state.device.token, body: payload });
         var items = res.items || [];
         for (var i = 0; i < files.length; i++) {
           var row = el("div", "file-row");
@@ -386,7 +406,7 @@
               status.textContent = "上传中 " + Math.round(ratio * 100) + "%";
             });
             status.textContent = "校验中…";
-            await api("/transfer/items/" + items[i].id + "/confirm", { method: "POST", token: state.device.token });
+            await api("/items/" + items[i].id + "/confirm", { method: "POST", token: state.device.token });
             status.textContent = "已发送，等待电脑接收";
             fill.style.width = "100%";
           } catch (err) {
@@ -414,15 +434,17 @@
       if (state.polling || !state.device) return;
       state.polling = true;
       try {
-        if (state.session) {
+        var polled = state.session;
+        if (polled) {
           try {
-            var info = await api("/transfer/session/" + state.session.id, { token: state.device.token });
-            state.session.active = info.active;
-            state.session.expiresAt = info.expiresAt;
-            state.session.host = info.host || state.session.host;
-            if (!info.active) state.session.active = false;
+            var info = await api("/session/" + polled.id, { token: state.device.token });
+            if (state.session === polled) {
+              polled.active = !!info.active;
+              polled.expiresAt = info.expiresAt;
+              polled.host = info.host || polled.host;
+            }
           } catch (e) {
-            if (e.status === 404 || e.status === 403) {
+            if (state.session === polled && (e.status === 404 || e.status === 403)) {
               leaveSession("配对会话已失效，请重新扫码或输入配对码。");
               return;
             }
@@ -430,7 +452,7 @@
           updateSessionView();
         }
         if (state.device) {
-          var records = await api("/transfer/records?box=all", { token: state.device.token });
+          var records = await api("/records?box=all", { token: state.device.token });
           state.records = records.records || [];
           renderRecords();
         }
@@ -451,6 +473,8 @@
         showError($("pairError"), "无法连接服务：" + e.message);
         return;
       }
+      $("joinBtn").disabled = false;
+      poll();
       var hash = window.location.hash || "";
       var ticket = "";
       if (hash.indexOf("#t=") === 0) ticket = decodeURIComponent(hash.slice(3));
@@ -469,7 +493,7 @@
 
     $("joinBtn").addEventListener("click", async function () {
       var code = $("pairCodeInput").value.trim();
-      if (!code) return;
+      if (!code || !state.device) return;
       showError($("pairError"), "");
       try { await joinByCode(code); } catch (e) { showError($("pairError"), e.message); }
     });

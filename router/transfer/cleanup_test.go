@@ -28,7 +28,7 @@ func TestCleanupExpiredTransfer(t *testing.T) {
 	require.NoError(t, conn.Create(stale).Error)
 	require.NoError(t, conn.Create(confirmed).Error)
 	require.NoError(t, conn.Create(fresh).Error)
-	require.NoError(t, db.CleanupExpiredTransfer(now))
+	require.NoError(t, db.CleanupExpiredTransfer(now, 14*24*time.Hour))
 	var count int64
 	require.NoError(t, conn.Model(&dbTable.TransferSession{}).Where("id = ?", expired.ID).Count(&count).Error)
 	assert.Zero(t, count)
