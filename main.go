@@ -4,6 +4,7 @@ import (
 	"AstraScheduleServerGo/middleware"
 	"AstraScheduleServerGo/model"
 	"AstraScheduleServerGo/router/client"
+	"AstraScheduleServerGo/router/transfer"
 	"AstraScheduleServerGo/router/web"
 	"AstraScheduleServerGo/startup"
 	"fmt"
@@ -19,7 +20,8 @@ import (
 func main() {
 	startup.StartInit()
 
-	logrus.Infof("程序初始化流程结束，即将启动 HTTP 服务：%+v", model.Configs)
+	// 不输出完整配置：其中含数据库口令、对象存储密钥等敏感字段
+	logrus.Infof("程序初始化流程结束，即将启动 HTTP 服务：%s:%d", model.Configs.Server.Host, model.Configs.Server.Port)
 
 	router := buildRouter()
 
@@ -91,6 +93,8 @@ func buildRouter() *gin.Engine {
 	router.GET("/api/weather/", client.GetWeatherWithCFHeader)
 	// WebSocket
 	router.Any("/ws/:school/:grade/:class_number", client.WebSocketPlaceholder)
+	// OSS 中转文件传输：设备短码、短期配对、显式发送（不提供跨设备文件浏览）
+	transfer.RegisterRoutes(router)
 	// 注意：/api/broadcast 外部广播入口已废弃移除，广播仅由后端写操作内部触发（client.BroadcastSync*）
 
 	// 菜单/结构（读接口，与既有模式一致）；statistic 需 JWT 认证（防跨租户泄露）
