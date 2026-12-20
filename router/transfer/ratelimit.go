@@ -122,37 +122,27 @@ func (l *ipRateLimiter) allowKey(key string) bool {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if len(l.entries) >= maxIPEntries {
-		for k, entry := range l.entries {
-			if now.After(entry.windowEnd) {
+	entry, ok := l.entries[key]
+	if ok && !now.After(entry.windowEnd) {
+		if entry.count >= l.limit {
+			return false
+		}
+		entry.count++
+		return true
+	}
+	// 新键（或已过期键）才需要处理容量：先清掉过期项；仍满时拒绝新键，
+	// 绝不淘汰未过期项，避免已耗尽配额的来源被挤出后重新获得配额。
+	if !ok && len(l.entries) >= maxIPEntries {
+		for k, e := range l.entries {
+			if now.After(e.windowEnd) {
 				delete(l.entries, k)
 			}
 		}
-		// 淘汰最早过期的活跃项（LRU 近似），避免随机淘汰正在限流中的 IP 导致计数被重置。
-		for len(l.entries) >= maxIPEntries {
-			oldestKey := ""
-			var oldest time.Time
-			for k, entry := range l.entries {
-				if oldestKey == "" || entry.windowEnd.Before(oldest) {
-					oldestKey = k
-					oldest = entry.windowEnd
-				}
-			}
-			if oldestKey == "" {
-				break
-			}
-			delete(l.entries, oldestKey)
+		if len(l.entries) >= maxIPEntries {
+			return false
 		}
 	}
-	entry, ok := l.entries[key]
-	if !ok || now.After(entry.windowEnd) {
-		l.entries[key] = &ipEntry{count: 1, windowEnd: now.Add(l.window)}
-		return true
-	}
-	if entry.count >= l.limit {
-		return false
-	}
-	entry.count++
+	l.entries[key] = &ipEntry{count: 1, windowEnd: now.Add(l.window)}
 	return true
 }
 

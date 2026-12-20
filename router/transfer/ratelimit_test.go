@@ -54,8 +54,21 @@ func TestRateLimiterAggregatesIPv6To64(t *testing.T) {
 
 func TestRateLimiterBoundsEntries(t *testing.T) {
 	l := newIPRateLimiter(1, time.Hour)
-	for i := 0; i < maxIPEntries+200; i++ {
+	for i := 0; i < maxIPEntries; i++ {
 		assert.True(t, l.allow(testContext(fmt.Sprintf("198.51.%d.%d:%d", i/250, i%250, 30000+i), "")))
 	}
+	assert.Equal(t, maxIPEntries, len(l.entries))
+	// 表满且都未过期：新来源被拒绝，表不再增长
+	assert.False(t, l.allow(testContext("203.0.113.200:1", "")))
 	assert.LessOrEqual(t, len(l.entries), maxIPEntries)
+}
+
+func TestRateLimiterFullTableKeepsExhaustedQuota(t *testing.T) {
+	l := newIPRateLimiter(1, time.Hour)
+	assert.True(t, l.allow(testContext("192.0.2.1:1", "")))
+	for i := 0; i < maxIPEntries+50; i++ {
+		l.allow(testContext(fmt.Sprintf("198.51.%d.%d:%d", i/250, i%250, 30000+i), ""))
+	}
+	// 最早耗尽配额的来源在表满后再次请求，仍应被限流，不能被挤出后重新获得配额
+	assert.False(t, l.allow(testContext("192.0.2.1:2", "")))
 }

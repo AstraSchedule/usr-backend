@@ -344,13 +344,26 @@ func JoinSession(c *gin.Context) {
 		fail(c, http.StatusGone, "pairing_expired", "配对已过期，请在电脑上刷新二维码")
 		return
 	}
+	alreadyMember, err := db.IsTransferParticipant(session.ID, device.ID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "db_error", "校验会话参与者失败")
+		return
+	}
 	if err := db.AddTransferParticipant(session.ID, device.ID, now); err != nil {
 		fail(c, http.StatusInternalServerError, "db_error", "加入会话失败")
 		return
 	}
-	// 写入后再确认会话仍有效，避免与 EndSession 并发时旧请求加入已结束的会话
-	if fresh, err := db.FindTransferSessionByID(ns, session.ID); err != nil || !sessionActive(fresh, time.Now()) {
-		_ = db.RemoveTransferParticipant(session.ID, device.ID)
+	// 写入后再确认会话仍有效，避免与 EndSession 并发时旧请求加入已结束的会话。
+	// 复查遇到数据库错误时返回 500 且不动成员资格；只有确认已失效时才撤回本次新增的成员。
+	fresh, err := db.FindTransferSessionByID(ns, session.ID)
+	if err != nil {
+		fail(c, http.StatusInternalServerError, "db_error", "复查配对会话失败")
+		return
+	}
+	if !sessionActive(fresh, time.Now()) {
+		if !alreadyMember {
+			_ = db.RemoveTransferParticipant(session.ID, device.ID)
+		}
 		fail(c, http.StatusGone, "pairing_expired", "配对已过期，请在电脑上刷新二维码")
 		return
 	}
@@ -670,8 +683,17 @@ func ConfirmItem(c *gin.Context) {
 		return
 	}
 	now := time.Now()
-	if err := db.MarkTransferItemUploaded(device.Namespace, item.ID, etag, now); err != nil {
+	updated, err := db.MarkTransferItemUploaded(device.Namespace, item.ID, etag, now)
+	if err != nil {
 		fail(c, http.StatusInternalServerError, "db_error", "确认上传失败")
+		return
+	}
+	if !updated {
+		// 并发确认已先完成：沿用首次写入的 ETag，不覆盖
+		if latest, err := db.FindTransferItem(device.Namespace, item.ID); err == nil {
+			item = latest
+		}
+		c.JSON(http.StatusOK, gin.H{"item": itemSummary(item)})
 		return
 	}
 	item.Uploaded = true
