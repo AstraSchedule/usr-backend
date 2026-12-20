@@ -72,3 +72,22 @@ func TestRateLimiterFullTableKeepsExhaustedQuota(t *testing.T) {
 	// 最早耗尽配额的来源在表满后再次请求，仍应被限流，不能被挤出后重新获得配额
 	assert.False(t, l.allow(testContext("192.0.2.1:2", "")))
 }
+
+func TestKeyRateLimiterAdmitsBeyondIPCapacity(t *testing.T) {
+	l := newKeyRateLimiter(1, time.Hour)
+	for i := 0; i < maxIPEntries+10; i++ {
+		assert.True(t, l.allowKey(fmt.Sprintf("device:%d", i)), "设备 %d 的首次请求不应因其他设备而被拒绝", i)
+	}
+	// 每台设备的配额仍然独立生效
+	assert.False(t, l.allowKey("device:0"))
+}
+
+func TestKeyRateLimiterSweepsExpiredEntries(t *testing.T) {
+	l := newKeyRateLimiter(1, time.Millisecond)
+	for i := 0; i < 50; i++ {
+		l.allowKey(fmt.Sprintf("device:%d", i))
+	}
+	time.Sleep(5 * time.Millisecond)
+	l.allowKey("device:new")
+	assert.LessOrEqual(t, len(l.entries), 1)
+}

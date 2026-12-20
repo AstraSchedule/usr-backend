@@ -689,11 +689,14 @@ func ConfirmItem(c *gin.Context) {
 		return
 	}
 	if !updated {
-		// 并发确认已先完成：沿用首次写入的 ETag，不覆盖
-		if latest, err := db.FindTransferItem(device.Namespace, item.ID); err == nil {
-			item = latest
+		// 并发确认已先完成：沿用首次写入的 ETag，不覆盖。
+		// 复读失败时返回 500，不能把读到的旧快照（uploaded=false）当成功结果返回。
+		latest, err := db.FindTransferItem(device.Namespace, item.ID)
+		if err != nil {
+			fail(c, http.StatusInternalServerError, "db_error", "读取确认结果失败")
+			return
 		}
-		c.JSON(http.StatusOK, gin.H{"item": itemSummary(item)})
+		c.JSON(http.StatusOK, gin.H{"item": itemSummary(latest)})
 		return
 	}
 	item.Uploaded = true

@@ -26,6 +26,11 @@ type ipRateLimiter struct {
 	limit   int
 	window  time.Duration
 	entries map[string]*ipEntry
+	// capacity 为表项上限；0 表示不设上限，只按窗口过期清理。
+	// IP 键来自匿名请求，必须有上限；设备键只能由已注册设备产生（注册本身已按 IP 限流），
+	// 设上限反而会让第 capacity+1 台正常设备在没耗尽自己配额时被拒绝。
+	capacity  int
+	lastSweep time.Time
 }
 
 type ipEntry struct {
@@ -34,7 +39,21 @@ type ipEntry struct {
 }
 
 func newIPRateLimiter(limit int, window time.Duration) *ipRateLimiter {
+	return &ipRateLimiter{limit: limit, window: window, entries: map[string]*ipEntry{}, capacity: maxIPEntries}
+}
+
+// newKeyRateLimiter 用于按设备 ID 等可信键限流：不设表项上限，按窗口周期性清理过期项。
+func newKeyRateLimiter(limit int, window time.Duration) *ipRateLimiter {
 	return &ipRateLimiter{limit: limit, window: window, entries: map[string]*ipEntry{}}
+}
+
+func (l *ipRateLimiter) sweepExpired(now time.Time) {
+	for k, e := range l.entries {
+		if now.After(e.windowEnd) {
+			delete(l.entries, k)
+		}
+	}
+	l.lastSweep = now
 }
 
 func remoteAddrHost(req *http.Request) string {
@@ -130,15 +149,15 @@ func (l *ipRateLimiter) allowKey(key string) bool {
 		entry.count++
 		return true
 	}
+	// 无上限的表每个窗口清理一次过期项，避免长期运行后表无限增长
+	if l.capacity == 0 && now.Sub(l.lastSweep) > l.window {
+		l.sweepExpired(now)
+	}
 	// 新键（或已过期键）才需要处理容量：先清掉过期项；仍满时拒绝新键，
 	// 绝不淘汰未过期项，避免已耗尽配额的来源被挤出后重新获得配额。
-	if !ok && len(l.entries) >= maxIPEntries {
-		for k, e := range l.entries {
-			if now.After(e.windowEnd) {
-				delete(l.entries, k)
-			}
-		}
-		if len(l.entries) >= maxIPEntries {
+	if !ok && l.capacity > 0 && len(l.entries) >= l.capacity {
+		l.sweepExpired(now)
+		if len(l.entries) >= l.capacity {
 			return false
 		}
 	}
@@ -149,6 +168,6 @@ func (l *ipRateLimiter) allowKey(key string) bool {
 var (
 	registerLimiter = newIPRateLimiter(300, 10*time.Minute)
 	joinLimiter     = newIPRateLimiter(600, time.Minute)
-	sessionLimiter  = newIPRateLimiter(60, 10*time.Minute)
-	sendLimiter     = newIPRateLimiter(120, 10*time.Minute)
+	sessionLimiter  = newKeyRateLimiter(60, 10*time.Minute)
+	sendLimiter     = newKeyRateLimiter(120, 10*time.Minute)
 )
