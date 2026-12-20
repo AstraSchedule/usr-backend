@@ -135,10 +135,13 @@ func FindTransferItem(namespace string, id uint) (*dbTable.TransferItem, error) 
 	return &item, nil
 }
 
-func MarkTransferItemUploaded(namespace string, id uint, etag string, now time.Time) error {
-	return GetDB().Model(&dbTable.TransferItem{}).
-		Where("id = ? AND namespace = ?", id, namespace).
-		Updates(map[string]any{"uploaded": true, "uploaded_at": now, "etag": etag}).Error
+// MarkTransferItemUploaded 只在 uploaded=false 时写入，返回是否由本次调用完成确认。
+// 并发确认时只有第一个能写入 ETag，后到者不会覆盖。
+func MarkTransferItemUploaded(namespace string, id uint, etag string, now time.Time) (bool, error) {
+	res := GetDB().Model(&dbTable.TransferItem{}).
+		Where("id = ? AND namespace = ? AND uploaded = ?", id, namespace, false).
+		Updates(map[string]any{"uploaded": true, "uploaded_at": now, "etag": etag})
+	return res.RowsAffected > 0, res.Error
 }
 
 func MarkTransferItemDownloaded(namespace string, id uint, now time.Time) error {
@@ -168,16 +171,11 @@ func ListTransferItemsForDevice(namespace string, deviceID uint, box string, sin
 func CleanupExpiredTransfer(now time.Time, retention time.Duration) error {
 	dbConn := GetDB()
 	sessionCutoff := now.Add(-24 * time.Hour)
-	var expiredIDs []uint
-	if err := dbConn.Model(&dbTable.TransferSession{}).
-		Where("expires_at < ? OR (ended_at IS NOT NULL AND ended_at < ?)", sessionCutoff, sessionCutoff).
-		Pluck("id", &expiredIDs).Error; err != nil {
+	// 用子查询删除参与者，避免积压大量过期会话时 IN 占位符超过数据库上限
+	expired := dbConn.Model(&dbTable.TransferSession{}).Select("id").
+		Where("expires_at < ? OR (ended_at IS NOT NULL AND ended_at < ?)", sessionCutoff, sessionCutoff)
+	if err := dbConn.Where("session_id IN (?)", expired).Delete(&dbTable.TransferSessionParticipant{}).Error; err != nil {
 		return err
-	}
-	if len(expiredIDs) > 0 {
-		if err := dbConn.Where("session_id IN ?", expiredIDs).Delete(&dbTable.TransferSessionParticipant{}).Error; err != nil {
-			return err
-		}
 	}
 	if err := dbConn.Where("expires_at < ? OR (ended_at IS NOT NULL AND ended_at < ?)", sessionCutoff, sessionCutoff).
 		Delete(&dbTable.TransferSession{}).Error; err != nil {

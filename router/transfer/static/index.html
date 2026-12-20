@@ -84,6 +84,7 @@
 
     <section class="card">
       <h2>电脑发来的文件</h2>
+      <div class="error hidden" id="inboxError" role="alert"></div>
       <div class="files" id="inboxList"></div>
       <div class="empty" id="inboxEmpty">暂无文件</div>
     </section>
@@ -314,6 +315,7 @@
       btn.disabled = true;
       var old = btn.textContent;
       btn.textContent = "准备中…";
+      showError($("inboxError"), "");
       try {
         var res = await api("/items/" + rec.id + "/download-url", { method: "POST", token: state.device.token });
         var a = document.createElement("a");
@@ -326,7 +328,7 @@
         btn.textContent = "再次下载";
       } catch (e) {
         btn.textContent = old;
-        showError($("sendError"), "下载失败：" + e.message);
+        showError($("inboxError"), "下载失败：" + e.message);
       } finally {
         btn.disabled = false;
       }
@@ -340,7 +342,7 @@
         renderRecords();
       } catch (e) {
         btn.disabled = false;
-        showError($("sendError"), "确认失败：" + e.message);
+        showError($("inboxError"), "确认失败：" + e.message);
       }
     }
 
